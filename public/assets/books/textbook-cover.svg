@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360" fill="none">
+  <rect width="640" height="360" rx="18" fill="#E5F2E9"/>
+  <path d="M188 72h198c23 0 42 19 42 42v177H230c-23 0-42-19-42-42V72Z" fill="#0B6448"/>
+  <path d="M230 83h178v183H230c-19 0-34-15-34-34V117c0-19 15-34 34-34Z" fill="#fff"/>
+  <path d="M256 132h124M256 158h124M256 184h89" stroke="#B8D7C2" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="320" cy="226" r="20" fill="#F4BE3E"/>
+  <path d="M315 216v20l16-10-16-10Z" fill="#fff"/>
+  <text x="320" y="313" fill="#0B6448" font-family="Arial,sans-serif" font-size="18" font-weight="700" text-anchor="middle">BRIGHTPATH TEXTBOOK</text>
+</svg>

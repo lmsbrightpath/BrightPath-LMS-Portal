@@ -1,0 +1,204 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    function ownsUser(userId) { return signedIn() && request.auth.uid == userId; }
+    function validPasswordRequest(requestId, data) {
+      return data.keys().hasOnly(['email', 'status', 'createdAt']) &&
+        data.keys().hasAll(['email', 'status', 'createdAt']) &&
+        data.email is string &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 254 &&
+        data.email.matches('^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$') &&
+        requestId == data.email &&
+        data.status == 'pending' &&
+        data.createdAt == request.time;
+    }
+    function validPaymentSettings() {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+        'easypaisaNumber', 'ublAccountNumber', 'accountTitle', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.keys().hasAll([
+        'easypaisaNumber', 'ublAccountNumber', 'accountTitle', 'updatedAt', 'updatedBy'
+        ]) &&
+        data.easypaisaNumber is string && data.easypaisaNumber.size() <= 30 &&
+        data.ublAccountNumber is string && data.ublAccountNumber.size() <= 34 &&
+        (data.ublAccountNumber.size() == 0 ||
+          (data.ublAccountNumber.size() >= 8 && data.ublAccountNumber.matches('^[A-Za-z0-9 -]+$'))) &&
+        (data.easypaisaNumber.size() > 0 || data.ublAccountNumber.size() > 0) &&
+        data.accountTitle is string && data.accountTitle.size() <= 100 &&
+        data.updatedAt == request.time &&
+        data.updatedBy == request.auth.uid;
+    }
+    function validPaymentSubmission(submissionId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+          'userId', 'userName', 'grade', 'paymentSource', 'paymentSourceOther', 'amount',
+          'proofId', 'proofUrl', 'proofPublicId', 'proofProvider', 'proofContentType',
+          'proofSize', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasAll([
+          'userId', 'userName', 'grade', 'paymentSource', 'paymentSourceOther', 'amount',
+          'proofId', 'proofUrl', 'proofPublicId', 'proofProvider', 'proofContentType',
+          'proofSize', 'status', 'createdAt'
+        ]) &&
+        data.userId == request.auth.uid &&
+        data.userName is string && data.userName.size() <= 100 &&
+        data.grade is int && data.grade >= 1 && data.grade <= 10 &&
+        data.paymentSource in [
+          'easypaisa', 'jazzcash', 'nayapay', 'raast', 'sadapay', 'upaisa', 'zindigi',
+          'abl', 'albaraka', 'alfalah', 'alhabib', 'bankislami', 'bankkhyber', 'bankpunjab',
+          'bankmakramah', 'dubaiislamic', 'faysal', 'hbl', 'hmb', 'icbc', 'jsbank', 'mcb',
+          'mcbislamic', 'meezan', 'nbp', 'sindhbank', 'soneri', 'standardchartered', 'ubl',
+          'ztbl', 'other'
+        ] &&
+        data.paymentSourceOther is string && data.paymentSourceOther.size() <= 60 &&
+        ((data.paymentSource == 'other' && data.paymentSourceOther.size() >= 2) ||
+          (data.paymentSource != 'other' && data.paymentSourceOther.size() == 0)) &&
+        data.amount is number && data.amount > 0 && data.amount <= 10000000 &&
+        data.proofId is string && data.proofId == submissionId &&
+        data.proofId.size() >= 10 && data.proofId.size() <= 150 &&
+        data.proofUrl is string &&
+        data.proofUrl.size() <= 2048 &&
+        data.proofUrl.matches('^https://res[.]cloudinary[.]com/[^/]+/image/upload/.*$') &&
+        data.proofPublicId is string &&
+        data.proofPublicId.size() > 0 && data.proofPublicId.size() <= 255 &&
+        data.proofProvider == 'cloudinary' &&
+        data.proofContentType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.proofSize is int && data.proofSize > 0 && data.proofSize <= 5242880 &&
+        data.status == 'pending' &&
+        data.createdAt == request.time;
+    }
+
+    match /users/{userId} {
+      allow read: if ownsUser(userId) || isAdmin();
+      allow create: if ownsUser(userId) &&
+        request.resource.data.role == 'student' &&
+        request.resource.data.email == request.auth.token.email;
+      allow update: if isAdmin() ||
+        (ownsUser(userId) &&
+         request.resource.data.role == resource.data.role &&
+         request.resource.data.email == resource.data.email &&
+         request.resource.data.photoURL is string &&
+         request.resource.data.photoURL.size() <= 2048);
+      allow delete: if isAdmin();
+    }
+    match /passwordResetRequests/{requestId} {
+      allow read: if isAdmin();
+      allow create: if request.auth == null && validPasswordRequest(requestId, request.resource.data);
+      allow update: if (isAdmin() &&
+          resource.data.status == 'pending' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resetSentAt', 'resolvedBy']) &&
+          request.resource.data.status == 'reset_sent' &&
+          request.resource.data.resetSentAt == request.time &&
+          request.resource.data.resolvedBy == request.auth.uid) ||
+        (isAdmin() &&
+          resource.data.status == 'reset_sent' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolvedAt', 'resolvedBy']) &&
+          request.resource.data.status == 'resolved' &&
+          request.resource.data.resolvedAt == request.time &&
+          request.resource.data.resolvedBy == request.auth.uid) ||
+        (request.auth == null &&
+          (resource.data.status == 'pending' || resource.data.status == 'reset_sent') &&
+          validPasswordRequest(requestId, request.resource.data) &&
+          request.resource.data.email == resource.data.email) ||
+        (request.auth == null &&
+          resource.data.status == 'resolved' &&
+          validPasswordRequest(requestId, request.resource.data) &&
+          request.resource.data.email == resource.data.email);
+      allow delete: if isAdmin();
+    }
+    match /books/{bookId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /lectures/{lectureId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /quizzes/{quizId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /quizAnswerKeys/{quizId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+    match /quizResults/{resultId} {
+      allow read: if signedIn() &&
+        (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if signedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.score is int &&
+        request.resource.data.total is int &&
+        request.resource.data.score >= 0 &&
+        request.resource.data.total > 0 &&
+        request.resource.data.score <= request.resource.data.total;
+      allow update, delete: if isAdmin();
+    }
+    match /paymentSettings/{settingsId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin() &&
+        settingsId == 'main' &&
+        validPaymentSettings();
+      allow delete: if false;
+    }
+    match /paymentSubmissions/{submissionId} {
+      allow read: if signedIn() &&
+        (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if signedIn() && validPaymentSubmission(submissionId);
+      allow update: if isAdmin() &&
+        resource.data.status == 'pending' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedAt', 'reviewedBy']) &&
+        request.resource.data.status in ['approved', 'rejected'] &&
+        request.resource.data.reviewedAt == request.time &&
+        request.resource.data.reviewedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    match /submissions/{submissionId} {
+      function validSubmission(data) {
+        return data.keys().hasOnly([
+            'fields', 'role', 'userId', 'userName', 'userEmail',
+            'imageUrl', 'cloudinaryPublicId', 'createdAt', 'updatedAt'
+          ]) &&
+          data.keys().hasAll([
+            'fields', 'role', 'userId', 'userName', 'userEmail',
+            'imageUrl', 'cloudinaryPublicId', 'createdAt', 'updatedAt'
+          ]) &&
+          data.fields is map && data.fields.keys().size() > 0 &&
+          data.fields.keys().size() <= 30 &&
+          data.role in ['admin', 'student'] &&
+          data.userId == request.auth.uid &&
+          data.userName is string && data.userName.size() <= 100 &&
+          data.userEmail is string && data.userEmail.size() <= 254 &&
+          data.userEmail == request.auth.token.email &&
+          ((data.imageUrl == null && data.cloudinaryPublicId == null) ||
+            (data.imageUrl is string &&
+             data.imageUrl.matches('^https://res[.]cloudinary[.]com/[^/]+/image/upload/.*$') &&
+             data.cloudinaryPublicId is string &&
+             data.cloudinaryPublicId.size() > 0 &&
+             data.cloudinaryPublicId.size() <= 255)) &&
+          data.createdAt == request.time &&
+          data.updatedAt == request.time;
+      }
+      allow read: if isAdmin() ||
+        (signedIn() && resource.data.userId == request.auth.uid);
+      allow create: if signedIn() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == request.resource.data.role &&
+        validSubmission(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+    match /lectureProgress/{progressId} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if signedIn() && resource.data.userId == request.auth.uid &&
+        request.resource.data.userId == request.auth.uid;
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+    }
+  }
+}
