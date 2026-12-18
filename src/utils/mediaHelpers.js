@@ -47,6 +47,13 @@ export function getDriveDownloadUrl(value) {
   return fileId ? `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileId)}` : "";
 }
 
+export function getCloudinaryPdfDownloadUrl(value) {
+  if (typeof value !== "string") return "";
+  const url = value.trim();
+  if (!/^https:\/\/res\.cloudinary\.com\/[^/]+\/raw\/upload\//i.test(url)) return "";
+  return url.replace("/raw/upload/", "/raw/upload/fl_attachment/");
+}
+
 export function isLocalAssetPath(value) {
   return typeof value === "string" && value.startsWith("/assets/") &&
     !value.startsWith("//") && !value.includes("..") && !/[?#]/.test(value);
