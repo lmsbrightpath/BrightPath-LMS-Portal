@@ -1,4 +1,10 @@
 {
+  "build": {
+    "env": {
+      "VITE_CLOUDINARY_CLOUD_NAME": "ffkaclsh",
+      "VITE_CLOUDINARY_UPLOAD_PRESET": "ml_default"
+    }
+  },
   "rewrites": [
     {
       "source": "/(.*)",
